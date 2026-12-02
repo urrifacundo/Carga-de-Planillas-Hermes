@@ -248,7 +248,10 @@ function controles(h,todos){
        :'Posible hecho YA CARGADO el '+fechaTxt(r.FECHA)+' ('+donde+(r.PU?', PU '+r.PU:', sin PU')+(r.OPERADOR?', '+r.OPERADOR:'')+'). Coincide: '+x.mot.join('; ')+'. Según la guía, si es el mismo hecho NO se carga en la planilla: se adjunta la ampliación en HERMES al hecho original.'+(!r.PU&&h.PU?' El original se cargó sin PU: actualizarlo con el PU '+h.PU+'.':'');
      out.push({l:'amp',f:'AMP',m,reps,igual:!!x.igual})}
    else if(h.EXTRACTO&&esAmpliacion(h.EXTRACTO))W('EXTRACTO','El extracto dice que es una ampliación o recaratulación. Según la guía no se carga en la planilla: se adjunta en HERMES al hecho original.'+(BIT.rows.length?' No se encontró el original en la bitácora: verificarlo en HERMES.':' No hay bitácora cargada para buscar el original.'))}
-  for(const e of especiales(h,W,E))out.push({l:e.tipo==='Enfrentamiento'&&(e.nivel==='Revisar'||e.nivel==='No')?'inf':'esp',f:'ESP',tipo:e.tipo,nivel:e.nivel,m:e.msg,ficha:e.ficha});
+  for(const e of especiales(h,W,E)){
+    if(e.nivel==='Recaratulación'){const r0=(buscarRepetidos(h,todos)[0]||{}).r;
+      e.msg+=r0?' Hecho original encontrado: '+fechaTxt(r0.FECHA)+', '+(r0.JURISDICCION||r0.PARTIDO||'')+(r0.PU?', PU '+r0.PU:', sin PU')+', cargado como '+(r0.DELITO||'sin carátula')+'.':(BIT.rows.length?' No se encontró el original en la bitácora: buscarlo en HERMES.':' Cargar la bitácora para encontrar el original.')}
+    out.push({l:e.tipo==='Enfrentamiento'&&(e.nivel==='Revisar'||e.nivel==='No')?'inf':'esp',f:'ESP',tipo:e.tipo,nivel:e.nivel,m:e.msg,ficha:e.ficha})}
   return out;
 }
 /* dependencias mencionadas en el encabezado del extracto */
@@ -365,7 +368,7 @@ function especiales(h,W,E){E=E||W;
    else if(muerte)out.push({tipo:'Homicidio',nivel:'Posible',msg:'Tentativa de homicidio, pero el relato indica un fallecimiento: verificar si pasó a homicidio consumado. '+SH})}
  else{if(recHomicidio(h)&&h.DELITO)E('DELITO','El encabezado dice que el hecho se recaratuló como Homicidio, pero la carátula cargada es '+h.DELITO+'. La carátula tiene que ser Homicidio (si no, el hecho no aparece al filtrar homicidios ni coincide con Homicidios PBA).',{t:'Usar Homicidio',set:{DELITO:'Homicidio'}});
   const hit=homTxt||(muerte&&!(suicide&&!thirdParty)&&!(accidental&&!thirdParty)&&(thirdParty||injury));
-   if(hit&&(!delSoft||thirdStrong||homTxt)){if(homTxt&&h.DELITO)W('DELITO','El relato menciona homicidio o femicidio y la carátula es '+h.DELITO+'. Verificar.');
+   if(hit&&(!delSoft||thirdStrong||homTxt)){if(homTxt&&h.DELITO&&!recHomicidio(h))W('DELITO','El relato menciona homicidio o femicidio y la carátula es '+h.DELITO+'. Verificar.');
      out.push({tipo:'Homicidio',nivel:'Posible',msg:(homTxt?'El relato menciona homicidio o femicidio. ':'El relato indica un fallecimiento con posible intervención de terceros. ')+SH})}}
  const police=/\b(?:policia|efectivos? policiales?|personal policial|uniformados|pba|sargento|oficial|agente|cabo)\b/.test(T);
  const weapons=/\b(?:arma de fuego|armad[oa]s?|revolver|pistola|escopeta|fusil|haf|municiones|armas? reglamentarias?|arma provista|armamento)\b/.test(T);
@@ -395,6 +398,8 @@ function especiales(h,W,E){E=E||W;
    else out.push({tipo:'Enfrentamiento',nivel:'Revisar',msg:'Se menciona enfrentamiento sin armas: probablemente no corresponde a Enfrentamientos PBA.'});
    if(modEnf&&!armas)W('MODALIDAD','La modalidad es Enfrentamiento, pero el relato no menciona armas ni disparos.');
    if(!modEnf&&(ambos||impShots)&&(DATA.MPC[h.DELITO]||[]).includes('Enfrentamiento'))W('MODALIDAD','El relato indica intercambio de disparos: evaluar la modalidad Enfrentamiento.',{t:'Usar Enfrentamiento',set:{MODALIDAD:'Enfrentamiento'}})}
+ if(recHomicidio(h)){const RM='RECARATULACIÓN A HOMICIDIO: hay que modificar en los DOS módulos. 1) Hechos Relevantes: buscar el hecho original (por PU, fecha y dependencia), cambiar la carátula a Homicidio y adjuntar esta ampliación; no se carga como hecho nuevo. 2) Homicidios PBA: buscar por PU; si no está, cargarlo con la fecha del hecho original; si ya está, actualizarlo con la ampliación.';
+   const o=out.find(x=>x.tipo==='Homicidio');if(o){o.nivel='Recaratulación';o.msg=RM}else out.push({tipo:'Homicidio',nivel:'Recaratulación',msg:RM})}
  for(const o of out){if(o.tipo==='Homicidio'){o.ficha=fichaHOBA(h);const f=o.ficha;
      if(f.Cantidad_Victimas>1)o.msg+=' El relato indica '+f.Cantidad_Victimas+' víctimas fallecidas: en Homicidios PBA va un solo hecho con Cantidad de víctimas = '+f.Cantidad_Victimas+'.';
      if(f.Efectivo_Fallecido==='SI')o.msg+=' La víctima es un efectivo de fuerza de seguridad: marcar Efectivo fallecido = SI.'}
@@ -402,7 +407,7 @@ function especiales(h,W,E){E=E||W;
  if(out.some(o=>o.tipo==='Homicidio'&&o.nivel!=='Revisar')&&out.some(o=>o.tipo==='Enfrentamiento'&&o.nivel!=='Revisar'&&o.nivel!=='No'))W('ESP','Homicidio en un enfrentamiento: va en Homicidios PBA y también en Enfrentamientos PBA. Cargarlo en los dos módulos.');
  return out}
 const ESPS=cs=>cs.filter(c=>c.l==='esp');
-const espTitulo=c=>(c.tipo==='Homicidio'?'HOMICIDIOS PBA':'ENFRENTAMIENTOS PBA')+' · '+c.nivel;
+const espTitulo=c=>c.nivel==='Recaratulación'?'RECARATULACIÓN · HECHOS RELEVANTES Y HOMICIDIOS PBA':(c.tipo==='Homicidio'?'HOMICIDIOS PBA':'ENFRENTAMIENTOS PBA')+' · '+c.nivel;
 /* ---------- identificación del mismo hecho (bitácora) ---------- */
 const STOPM=new Set('personal policial masculino masculinos femenina femeninas dlio domicilio refirio refiere manifesto manifesta momentos hospital ingreso ingresa constato constata quien quienes mismo misma donde cuando entre sobre hacia desde tras luego siendo fecha horas hora lugar calle calles altura autores autor ignorados vtma victima denuncio denuncia dcio adelanto info ddic cria comisaria circunstancias establecer encontraba encontrandose habria habrian fueron estaba estaban segun dicho dicha parte personal pertenencias sustrajeron sustraen sustrajo armados armado sorprendido sorprendida sorprendidos interior vivienda finca robo hurto lesiones homicidio tentativa averiguacion ilicito causales muerte paradero asalto escruche publica partido localidad buenos aires provincia policia efectivo efectivos numerario perteneciente legajo dandose fuga posteriormente procedio procedieron trasladado trasladada traslado nosocomio estado reservado peligro fuera'.split(' '));
 const _hu=new Map();
