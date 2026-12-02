@@ -248,7 +248,7 @@ function controles(h,todos){
        :'Posible hecho YA CARGADO el '+fechaTxt(r.FECHA)+' ('+donde+(r.PU?', PU '+r.PU:', sin PU')+(r.OPERADOR?', '+r.OPERADOR:'')+'). Coincide: '+x.mot.join('; ')+'. Según la guía, si es el mismo hecho NO se carga en la planilla: se adjunta la ampliación en HERMES al hecho original.'+(!r.PU&&h.PU?' El original se cargó sin PU: actualizarlo con el PU '+h.PU+'.':'');
      out.push({l:'amp',f:'AMP',m,reps,igual:!!x.igual})}
    else if(h.EXTRACTO&&esAmpliacion(h.EXTRACTO))W('EXTRACTO','El extracto dice que es una ampliación o recaratulación. Según la guía no se carga en la planilla: se adjunta en HERMES al hecho original.'+(BIT.rows.length?' No se encontró el original en la bitácora: verificarlo en HERMES.':' No hay bitácora cargada para buscar el original.'))}
-  for(const e of especiales(h,W,E))out.push({l:e.tipo==='Enfrentamiento'&&e.nivel==='Revisar'?'inf':'esp',f:'ESP',tipo:e.tipo,nivel:e.nivel,m:e.msg,ficha:e.ficha});
+  for(const e of especiales(h,W,E))out.push({l:e.tipo==='Enfrentamiento'&&(e.nivel==='Revisar'||e.nivel==='No')?'inf':'esp',f:'ESP',tipo:e.tipo,nivel:e.nivel,m:e.msg,ficha:e.ficha});
   return out;
 }
 /* dependencias mencionadas en el encabezado del extracto */
@@ -302,8 +302,44 @@ function fichaENF(h){
   if(/\bbandas?\b/.test(E0)&&/\b(?:antagonic\w*|entre bandas)\b/.test(E0))c='Entre bandas antagónicas';
   else if(efectivoVict||(victima&&!interv&&new RegExp(RE_EFECTIVO).test(E0)))c=otras?'Entre delincuentes y víctima personal Otras Fuerzas':'Entre delincuentes y víctima personal PBA';
   else if(/\blegitima defensa\b/.test(H)||(/\b(?:propietario|comerciante|vecino|duen[oa]|chofer|conductor)\b[^.;]{0,80}\b(?:repel\w+|extrajo (?:un|su) arma|efectu\w+ disparos?|dispar\w+)\b/.test(H)&&!interv))c='Entre delincuentes y  víctima ';
-  else if(/\b(?:entre delincuentes|entre (?:los )?autores|entre (?:dos )?grupos)\b/.test(H))c='Entre delincuentes';
+  else if(/\b(?:entre delincuentes|entre (?:los )?autores|entre (?:dos )?grupos)\b/.test(H)||(/\b(?:ajuste de cuentas|reyerta|rina|confrontacion|se tirote\w*|disparos mutuamente)\b/.test(E0)&&!new RegExp('\\b'+RE_EFECTIVO+'\\b[^.;]{0,40}\\b(?:repel\\w+|efectu\\w+ (?:\\w+ ){0,3}disparos?|balead\\w*|ileso)').test(H)))c='Entre delincuentes';
   return{Hecho_delictivo:h.DELITO||'',Contexto:c}}
+/* partes armadas y quién disparó (criterio de Enfrentamientos PBA) */
+function criterioEnf(T){
+  const EF='(?:efectivos?|personal|pnal|policias?|sargento|sgto|oficial|ofl|cabo|teniente|subteniente|subtte|agente|ayudante|subayudante|comisario|inspector|uniformados?|custodio|vigilador|gendarme|prefecto)';
+  const MAL='(?:delincuentes?|malvivientes?|masculinos?|sujetos?|autores?|causantes?|motochorros?|asaltantes?|ocupantes|individuos|menores|ladrones|imputados?|agresor(?:es)?)';
+  const CIV='(?:victima|vtma|propietario|comerciante|vecino|duen[oa]|chofer|conductor|remisero|taxista|morador)';
+  const FUEGO='(?:efectu\\w+ (?:\\w+ ){0,3}(?:disparos?|detonaciones?|tiros?)|realiz\\w+ (?:\\w+ ){0,3}(?:disparos?|detonaciones?)|dispararon|disparando|disparar|disparaba|(?:le|les|lo|la|se) disparo|disparo (?:contra|hacia|su arma|el arma|en direccion)|abri\\w+ fuego|repel\\w+)';
+  const S=T.split(/(?<=[.;])\s+/);let polF=0,civF=0,malF=0,malA=0,menosLetal=0;
+  for(const x of S){
+    const disp=new RegExp('\\b'+FUEGO).test(x);
+    if(new RegExp('\\b'+MAL+'\\b[^.;]{0,60}\\b(?:armad\\w*|portaba\\w*|esgrim\\w+|exhib\\w+ (?:un |una )?(?:arma|revolver|pistola)|con (?:un |una )?(?:arma|revolver|pistola|escopeta)|apunt\\w+)').test(x)||/\b(?:esgrimiendo|exhibiendo|apuntando(?:le|les|lo|la)?\s+con)\s+(?:un |una )?(?:arma|revolver|pistola|escopeta)|bajo amenaza de (?:un |una )?arma|arma(?:s)? de fuego en (?:mano|sus manos)|secuestr\w+[^.;]{0,40}\b(?:revolver|pistola|arma de fuego|escopeta)/.test(x))malA=1;
+    if(!disp)continue;
+    if(/\b(?:postas? de goma|antitumulto|anti tumulto|estruendo|balas de goma)\b/.test(x))menosLetal=1;
+    if(new RegExp('\\b'+MAL+'\\b[^.;]{0,80}\\b'+FUEGO+'|\\b(?:le|les)\\s+(?:efectuaron|efectuo|dispararon|disparo)\\b|\\b(?:efectuaron|dispararon)\\s+(?:contra|hacia|a)\\b').test(x)&&!new RegExp('\\b'+EF+'\\b[^.;]{0,40}\\b(?:repel\\w+|efectu\\w+ (?:\\w+ ){0,3}disparos?)').test(x))malF=1;
+    const disfraz=/\b(?:simil a|vestimenta|vestid\w+ (?:de|como)|haciendose pasar|identificandose como|ropa de)\b/.test(x);
+    if(!disfraz&&(new RegExp('\\b'+EF+'\\b[^.;]{0,80}?(?<!\\b(?:le|les|lo|la) )\\b'+FUEGO).test(x)||/\b(?:con|mediante) (?:su|sus|el|la|las) (?:armas? reglamentarias?|armas? provistas?|armamento provisto|escopetas? provistas?)\b|arma reglamentaria[^.;]{0,30}(?:efectu|dispar|accion)/.test(x)))polF=1;
+    if(/\b(?:recibid\w+ a (?:disparos|balazos|tiros)|agresion armada|atacad\w+ a (?:tiros|balazos)|(?:los|les|nos) (?:dispararon|efectuaron disparos))\b/.test(x))malF=1;
+    else if(new RegExp('\\b'+CIV+'\\b[^.;]{0,100}?(?<!\\b(?:le|les|lo|la) )\\b(?:repel\\w+|extrajo (?:un|su) arma|con su arma (?:de fuego )?(?:efectu\\w+|dispar\\w+))|\\blegitima defensa\\b|\\bfuego cruzado\\b').test(x))civF=1;
+  }
+  const malConArma=malA||malF, bandoBueno=polF||civF;
+  const explicito=/\b(?:enfrentamiento armado|enfrentamiento entre bandas|intercambi\w*\s+(?:de\s+)?(?:disparos|tiros)|se tirote\w*|tiroteo|balacera)\b/.test(T)||(/\benfrentamiento\b/.test(T)&&/\b(?:arma de fuego|armas de fuego|disparos?|haf|balead\w*)\b/.test(T));
+  const EFV='(?:efectivos?|personal (?:pba|caba|pfa|policial|policia|de la policia)|policias?|sargento|sgto|oficial|ofl|cabo|teniente|subteniente|subtte|agente|ayudante|subayudante|comisario|subcomisario|inspector|gendarme|prefecto)';
+  const efectivoVictima=new RegExp('\\b(?:vtma|vma|victima)s?\\.?\\s*,?\\s*(?:\\d\\s*)?'+EFV+'\\b|\\basalto[^.;]{0,40}\\b(?:a|contra)\\s+(?:un\\s+|una\\s+)?'+EFV+'\\b|\\b'+EFV+'\\b[^.;]{0,50}\\b(?:de franco|franco de servicio|retirad[oa])\\b').test(T.slice(0,500));
+  const mutuo=/\b(?:intercambi\w*\s+(?:de\s+)?(?:disparos|tiros)|se tirote\w*|tiroteo|balacera|fuego cruzado|(?:disparos|tiros) (?:mutuamente|reciprocamente|entre ambos|entre si)|se (?:efectuaron|dispararon) (?:disparos )?(?:mutuamente|entre si)|ambos (?:extrajeron|sacaron|armad\w*|dispar\w*|portaban)|ambas partes (?:armadas|dispar\w*))\b/.test(T);
+  const victArmada=/\b(?:en poder de la (?:victima|vtma)|a la (?:victima|vtma))\b[^.;]{0,50}\b(?:secuestr\w+|hall\w+|encontr\w+)[^.;]{0,30}\b(?:revolver|pistola|arma)|\b(?:la victima|el occiso|el fallecido|el lesionado)\b[^.;]{0,40}\b(?:portaba|estaba armad\w*|tenia (?:un|una) (?:arma|revolver|pistola)|armad\w+ con)|\bsecuestr\w+[^.;]{0,40}\b(?:revolver|pistola|arma de fuego)[^.;]{0,40}\b(?:de la|en poder de la|que portaba la) (?:victima|vtma)\b/.test(T);
+  if(mutuo)return{nivel:'Probable',msg:'El relato dice que las dos partes estaban armadas y dispararon (tiroteo o intercambio de disparos): es enfrentamiento'+(/\b(?:bandas?|ajuste de cuentas|entre delincuentes)\b/.test(T)?', entre delincuentes.':'.')};
+  if(malF&&victArmada&&!bandoBueno)return{nivel:'Probable',msg:'Disparó una parte y la víctima también estaba armada (se le secuestró un arma o la portaba): es enfrentamiento'+(/\bajuste de cuentas|bandas?\b/.test(T)?', entre delincuentes.':'.')};
+  if(explicito&&(polF||civF||malF||/\bbandas?\b/.test(T)))return{nivel:'Probable',msg:'El relato describe un enfrentamiento armado o intercambio de disparos: es enfrentamiento.'};
+  if(efectivoVictima&&malConArma&&polF)return{nivel:'Probable',msg:'La víctima es un efectivo, disparó, y los delincuentes estaban armados: es enfrentamiento (dispara una parte y las dos están armadas).'};
+  if(efectivoVictima&&malF)return{nivel:'Verificar',msg:'La víctima es un efectivo y los delincuentes dispararon. Es enfrentamiento si el efectivo también estaba armado: verificar en el acta.'};
+  if(bandoBueno&&malConArma)return{nivel:'Probable',msg:(malF?'Hubo disparos y las dos partes estaban armadas':(polF?'Personal policial':'La víctima')+' disparó contra delincuentes armados')+': es enfrentamiento (dispara al menos una parte y las dos están armadas).'};
+  if(malF&&new RegExp('\\b'+MAL+'\\b[^.;]{0,80}\\b'+FUEGO+'[^.;]{0,40}\\b(?:contra|hacia|a)\\s+(?:los\\s+|el\\s+|un\\s+)?'+EF).test(T))return{nivel:'Probable',msg:'Los delincuentes dispararon contra personal policial (armado): es enfrentamiento.'};
+  if(bandoBueno&&menosLetal&&!malConArma)return{nivel:'Revisar',msg:'Se usaron disparos de goma o de estruendo y no consta que los delincuentes estuvieran armados: no es enfrentamiento.'};
+  if(bandoBueno&&!malConArma)return{nivel:'Verificar',msg:(polF?'Personal policial':'La víctima')+' disparó, pero el relato no dice que los delincuentes estuvieran armados. Es enfrentamiento solo si las dos partes estaban armadas: verificar con el acta.'};
+  if(explicito)return{nivel:'Verificar',msg:'El relato menciona un enfrentamiento: verificar que haya disparado al menos una parte y que las dos estuvieran armadas.'};
+  if(malF&&!bandoBueno&&!efectivoVictima)return{nivel:'No',msg:'Solo disparó una de las partes y no consta que la otra estuviera armada (por ejemplo, un robo o un ajuste de cuentas contra alguien desarmado): según el criterio, no es enfrentamiento. Si en el acta consta que la víctima estaba armada, sí lo es.'};
+  return null}
 /* ---------- homicidios y enfrentamientos (misma lógica que el Auditor HERMES v4.7, ampliada en v2.3) ---------- */
 function especiales(h,W,E){E=E||W;
  const out=[];if(!h.EXTRACTO)return out;
@@ -343,7 +379,14 @@ function especiales(h,W,E){E=E||W;
  const ambos=repel||shootPolice||/\b(?:enfrentamiento armado|intercambi\w*\s+(?:de\s+)?(?:disparos|tiros)|se tirotearon|se tirote\w*|tiroteo|balacera|ambas?\s+partes(?: armadas)?|ambos armados|los dos armados|ambos\s+(?:armad\w*|dispar\w*))\b/.test(T);
  const impShots=impostor&&shots,txtEnf=ambos||impShots||policeShot||/\benfrent\w*|\batrincher\w*/.test(T);
  const armas=/\b(?:arma|armas|armad\w*|haf|disparo\w*|pistola|revolver|escopeta|proyectil\w*|tiros?|balead\w*|baleo)\b/.test(T);
- if(modEnf||txtEnf){const SE=' Cargar en Enfrentamientos PBA (latitud y longitud en campos separados); si ya está cargado, editar el original.';
+ /* v2.3 · criterio de la Superioridad: es enfrentamiento si disparó al menos una de las partes y AMBAS estaban armadas.
+    Un delincuente que le dispara a una víctima desarmada para robarle NO es enfrentamiento; un efectivo (o una víctima armada) que dispara contra delincuentes armados SÍ, aunque ellos no disparen. */
+ const C=criterioEnf(T);
+ if(C){const SE=' Cargar en Enfrentamientos PBA (latitud y longitud en campos separados); si ya está cargado, editar el original.';
+   out.push({tipo:'Enfrentamiento',nivel:C.nivel,msg:C.msg+(C.nivel==='Probable'?SE:'')});
+   if(C.nivel==='Probable'&&!modEnf&&(DATA.MPC[h.DELITO]||[]).includes('Enfrentamiento'))W('MODALIDAD','Disparó una de las partes y las dos estaban armadas: evaluar la modalidad Enfrentamiento.',{t:'Usar Enfrentamiento',set:{MODALIDAD:'Enfrentamiento'}});
+   if(C.nivel==='No'&&modEnf)W('MODALIDAD','Solo dispararon los delincuentes contra una víctima desarmada: según el criterio no es Enfrentamiento.')}
+ else if(modEnf||txtEnf){const SE=' Cargar en Enfrentamientos PBA (latitud y longitud en campos separados); si ya está cargado, editar el original.';
    if(shootPolice)out.push({tipo:'Enfrentamiento',nivel:'Probable',msg:'Una persona disparó contra personal policial. Verificar que conste que ambas partes estaban armadas.'+SE});
    else if(ambos)out.push({tipo:'Enfrentamiento',nivel:'Probable',msg:'El relato indica intercambio de disparos o que se repelió una agresión armada. Verificar que ambas partes estuvieran armadas.'+SE});
    else if(impShots)out.push({tipo:'Enfrentamiento',nivel:'Probable',msg:'Hubo disparos y los agresores se hicieron pasar por policías (se presume que estaban armados). Verificar que ambas partes estuvieran armadas.'+SE});
@@ -356,7 +399,7 @@ function especiales(h,W,E){E=E||W;
      if(f.Cantidad_Victimas>1)o.msg+=' El relato indica '+f.Cantidad_Victimas+' víctimas fallecidas: en Homicidios PBA va un solo hecho con Cantidad de víctimas = '+f.Cantidad_Victimas+'.';
      if(f.Efectivo_Fallecido==='SI')o.msg+=' La víctima es un efectivo de fuerza de seguridad: marcar Efectivo fallecido = SI.'}
    else{o.ficha=fichaENF(h);o.msg+=' Contexto sugerido para Enfrentamientos PBA: '+o.ficha.Contexto.trim()+'.'}}
- if(out.some(o=>o.tipo==='Homicidio'&&o.nivel!=='Revisar')&&out.some(o=>o.tipo==='Enfrentamiento'&&o.nivel!=='Revisar'))W('ESP','Homicidio en un enfrentamiento: va en Homicidios PBA y también en Enfrentamientos PBA. Cargarlo en los dos módulos.');
+ if(out.some(o=>o.tipo==='Homicidio'&&o.nivel!=='Revisar')&&out.some(o=>o.tipo==='Enfrentamiento'&&o.nivel!=='Revisar'&&o.nivel!=='No'))W('ESP','Homicidio en un enfrentamiento: va en Homicidios PBA y también en Enfrentamientos PBA. Cargarlo en los dos módulos.');
  return out}
 const ESPS=cs=>cs.filter(c=>c.l==='esp');
 const espTitulo=c=>(c.tipo==='Homicidio'?'HOMICIDIOS PBA':'ENFRENTAMIENTOS PBA')+' · '+c.nivel;
@@ -375,7 +418,7 @@ function huella0(h){
   const pat=new Set([...txt.matchAll(/\b([A-Z]{2})[\s-]?(\d{3})[\s-]?([A-Z]{2})\b|\b([A-Z]{3})[\s-]?(\d{3})\b/g)].map(m=>(m[1]?m[1]+m[2]+m[3]:m[4]+m[5])).filter(p=>!/^(PBA|HAF|HAB|DNI|UFI|CPA|DDI|PCA|SEM|UPA|USD|CAB|POR|LEG)/.test(p)));
   const pal=new Set(T.replace(/[^a-z0-9ñ ]/g,' ').split(/\s+/).filter(w=>w.length>=5&&!STOPM.has(w)&&!/^\d+$/.test(w)));
   const head=T.slice(0,220),deps=depsEnTexto(txt).map(d=>d.b);if(h.JURISDICCION)deps.push(depBase(h.JURISDICCION));
-  const esp=new Set(especiales(h,()=>{},()=>{}).filter(e=>e.nivel!=='Revisar').map(e=>e.tipo));
+  const esp=new Set(especiales(h,()=>{},()=>{}).filter(e=>e.nivel!=='Revisar'&&e.nivel!=='No').map(e=>e.tipo));
   return{pus,nombres,pat,pal,fecha:h.FECHA,partido:key(h.PARTIDO||''),deps:new Set(deps.filter(Boolean)),adel:!pus.size&&/\b(?:info ddic|adelanto)\b/.test(head),esp}}
 function tokNombre(n){return n.split(' ').filter(w=>w.length>2&&w!=='del')}
 const PILA=new Set('juan carlos jose luis miguel angel maria ana jorge daniel gabriel alejandro susana noemi ester pablo martin diego sergio oscar hector raul ricardo roberto eduardo fernando gustavo javier marcelo mario nestor ruben victor hugo ramon antonio francisco manuel pedro jesus nicolas matias lucas sebastian facundo agustin gonzalo leandro cristian christian ezequiel maximiliano federico emanuel brian kevin lautaro thiago santiago tomas franco nahuel ivan elias david alberto enrique alfredo julio cesar silvia patricia graciela claudia andrea laura paula carolina natalia veronica marcela gabriela alejandra mariana florencia agustina camila micaela lucia sofia valentina milagros belen soledad romina vanesa mirta beatriz norma liliana alicia elena rosa isabel teresa cristina monica adriana sandra lorena celeste rocio aylen jazmin melisa'.split(' '));
